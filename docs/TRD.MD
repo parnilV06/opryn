@@ -1,7 +1,7 @@
 # Opryn (`@oprynbot`) — Technical Requirements Document (TRD)
 
-**Version:** 1.0 (V1 Baseline)  
-**Status:** Draft for Approval  
+**Version:** 1.1 (V1 Locked Baseline — Synced with `PRD.md`, `SPECS.md` & `V1-IMPLEMENTATION-PLAN.md`)  
+**Status:** Approved for Implementation  
 **Product:** Opryn — Opportunities Right Now! (`@oprynbot`)
 
 ---
@@ -14,7 +14,7 @@ Opryn V1 is a **modular monolith** built for speed, reliability, and low operati
   * **Deterministic First:** Matching, ranking, and deduplication rely on deterministic rules, structured metadata, and weighted scoring. Optional lightweight LLM extraction runs asynchronously *only* during ingestion normalization when structured fields are missing.
   * **Telegram-Native UX:** All user state transitions, onboarding, and opportunity actions happen via inline keyboards and clean callback payloads inside Telegram.
   * **Zero-Cost/Low-Cost V1 Infra:** Designed to run reliably on a single modest VPS (`2 vCPU / 4 GB RAM`) using Docker Compose.
-  * **Privacy by Design:** Resumes are parsed in memory or short-lived storage, stripped of raw PII before long-term caching, and deletable on user command (`/deletedata`).
+  * **Privacy by Design:** Resumes are parsed in memory and immediately discarded, stripped of raw PII before long-term caching, and all user data is deletable on user command (`/delete`).
 
 ---
 
@@ -30,7 +30,7 @@ Opryn V1 is a **modular monolith** built for speed, reliability, and low operati
 | **ORM & Migrations** | Prisma ORM | Declarative schema, type-safe queries, predictable migration history. |
 | **Queue & Cache** | Redis 7 + BullMQ | Reliable cron-scheduled ingestion, retry backoff, rate limiting, and session storage. |
 | **Resume Parsing** | `pdf-parse` + `mammoth` | Fast, local text extraction from PDF/DOCX without external API latency or PII leakage. |
-| **Object Storage** | Cloudflare R2 (Optional in V1) | Encrypted temporary storage if raw resume retention is enabled; V1 defaults to parse-and-discard. |
+| **Object Storage** | Cloudflare R2 (Optional / Deferred) | V1 defaults strictly to in-memory parse-and-discard; no raw resume retention. |
 | **Validation** | Zod | Strict runtime validation for external job feeds, user inputs, and callback payloads. |
 | **Deployment** | Docker + Docker Compose + Caddy | Single-command deployment, automatic HTTPS for Telegram webhooks. |
 
@@ -40,11 +40,11 @@ Opryn V1 is a **modular monolith** built for speed, reliability, and low operati
 
 Even as a single deployable repository, the codebase enforces strict internal module boundaries so background workers and the bot interface never tightly couple.
 
-```
+```text
 +-------------------------------------------------------------------+
 |                        Telegram Cloud API                         |
 +---------------------------------+---------------------------------+
-                                  | HTTPS Webhook (Fastify)
+                                  | HTTPS Webhook (Prod) / Polling (Local Dev)
                                   v
 +-------------------------------------------------------------------+
 |                     1. Bot Interface Layer                        |
@@ -69,7 +69,7 @@ Even as a single deployable repository, the codebase enforces strict internal mo
 |  - Users & Profiles             | |  - Bot Sessions               |
 |  - Canonical Opportunities      | |  - Ingestion Queues           |
 |  - UserOpportunityMatches       | |  - Digest Dispatch Queue      |
-|  - IngestionRuns                | |  - Telegram Rate Limiter      |
+|  - SourceSyncState              | |  - Telegram Rate Limiter      |
 +---------------------------------+ +---------------+---------------+
                                                     |
                                                     v
@@ -82,9 +82,11 @@ Even as a single deployable repository, the codebase enforces strict internal mo
 +-------------------------------------------------------------------+
 ```
 
-### Process Topology
+### Process Topology & Bot Modes
 Two Node.js processes run from the same codebase in production:
-1. **`opryn-api` (Web/Bot Process):** Runs Fastify + `grammY` webhook listener and serves `/health`.
+1. **`opryn-api` (Web/Bot Process):** Runs Fastify + `grammY` and serves `/health`.
+   * **`BOT_MODE=polling` (Local Dev):** Uses Telegram long polling so developers can test locally without HTTPS tunnels or ngrok.
+   * **`BOT_MODE=webhook` (Production):** Receives Telegram updates via Fastify HTTPS webhook (`https://bot.opryn.in/webhook`).
 2. **`opryn-worker` (Background Worker Process):** Runs BullMQ workers for source polling, normalization, expiry verification, and scheduled digest delivery.
 
 ---
@@ -96,7 +98,7 @@ opryn/
 ├── prisma/
 │   ├── schema.prisma              # Database schema & indexes
 │   ├── migrations/                # Versioned SQL migrations
-│   └── seed.ts                    # Initial company boards & skill taxonomy
+│   └── seed.ts                    # Initial company boards & dev seed opportunities
 ├── src/
 │   ├── config/
 │   │   ├── env.ts                 # Zod-validated environment variables
@@ -106,9 +108,9 @@ opryn/
 │   │   └── redis.ts               # ioredis connection factory
 │   ├── bot/
 │   │   ├── index.ts               # grammY bot setup, error boundary, middleware
-│   │   ├── commands/              # /start, /today, /more, /profile, /saved, /applied, /pause
+│   │   ├── commands/              # /start, /today, /more, /profile, /saved, /applied, /pause, /delete
 │   │   ├── conversations/         # Multi-step onboarding & preference editors
-│   │   ├── callbacks/             # Inline button handlers (save, apply, dismiss, page)
+│   │   ├── callbacks/             # Inline button handlers (save, unsave, apply, dismiss, page, delete)
 │   │   ├── formatters/            # MarkdownV2 escaping & Opportunity Card templates
 │   │   └── keyboards/             # Reusable InlineKeyboard builders
 │   ├── domain/
@@ -116,7 +118,7 @@ opryn/
 │   │   ├── opportunities/         # Deduplication hash, freshness rules, state transitions
 │   │   └── matching/              # Deterministic scoring engine & match explanation builder
 │   ├── ingestion/
-│   │   ├── connectors/            # Source adapters (greenhouse.ts, lever.ts, ashby.ts, adzuna.ts)
+│   │   ├── connectors/            # Source adapters (greenhouse.ts, lever.ts, ashby.ts, arbeitnow.ts, adzuna.ts)
 │   │   ├── normalizer.ts          # Maps raw source payloads -> CanonicalOpportunity
 │   │   └── linkChecker.ts         # HTTP HEAD/GET availability & expiry verification
 │   ├── workers/
@@ -129,6 +131,7 @@ opryn/
 │       └── hash.ts                # SHA-256 fingerprinting helpers
 ├── docker-compose.yml
 ├── Dockerfile
+├── AGENTS.md
 ├── package.json
 └── tsconfig.json
 ```
@@ -144,7 +147,7 @@ All background jobs are idempotent and tracked via BullMQ.
 | `ingestion.poll` | Every 2 hours (`0 */2 * * *`) | 3 | Fetches listings from configured APIs and ATS company boards. |
 | `ingestion.normalize` | Event-driven (per batch) | 5 | Normalizes fields, extracts skills, deduplicates, and upserts to Postgres. |
 | `catalog.expiry` | Every 6 hours (`0 */6 * * *`) | 5 | Checks active listings older than 7 days via HTTP status / ATS endpoint check. |
-| `digest.prepare` | Daily at 08:30 IST (`30 8 * * *`) | 2 | Runs matching engine for active users and enqueues top 5–8 unseen matches. |
+| `digest.prepare` | 3 daily IST slots (`30 8,13,18 * * *` IST) | 2 | Queries `ACTIVE` users matching `digestHourIst` (`9`, `14`, or `19`), runs matching engine, and enqueues top 5–10 unseen matches (`>= 45`). |
 | `telegram.outbound` | Continuous (Rate-limited) | 1 | Sends messages respecting Telegram limits (`<= 25 msg/sec` global, `1 msg/sec` per chat). |
 
 ---
@@ -164,9 +167,9 @@ All background jobs are idempotent and tracked via BullMQ.
 1. **Webhook Verification:** Fastify validates the `X-Telegram-Bot-Api-Secret-Token` header on every incoming webhook request before passing updates to `grammY`.
 2. **Minimal Data Footprint:** Opryn stores only the user's Telegram `chatId`, first name, and structured career preferences. Phone numbers and emails are never requested.
 3. **Resume Handling (Parse-and-Discard Default):**
-   * When a user uploads a PDF/DOCX resume, the file is downloaded over HTTPS into memory (`max 5 MB`), parsed for skills/education/experience keywords, and immediately discarded from memory.
+   * When a user uploads a PDF/DOCX resume, the file is downloaded over HTTPS into memory (`max 5 MB`), parsed for canonical skills, and immediately discarded from memory.
    * Extracted skills are shown to the user for confirmation before saving to their profile.
-4. **Right to Erasure (`/deletedata`):** Users can permanently delete their profile, preferences, saved items, and match history in one confirmed action.
+4. **Right to Erasure (`/delete`):** Users can permanently delete their profile, preferences, saved items, and match history in one confirmed action (`sys:del_ok:confirm`).
 5. **Secrets Management:** Bot tokens, database credentials, and API keys are injected strictly via environment variables—never logged or committed.
 
 ---
@@ -176,7 +179,7 @@ All background jobs are idempotent and tracked via BullMQ.
 * **Infrastructure:** Single Ubuntu 24.04 LTS VPS (`2 vCPU, 4 GB RAM, 40 GB NVMe`) in Mumbai (`ap-south-1` / equivalent) for low latency to Indian users and ATS endpoints.
 * **Container Topology (`docker-compose.yml`):**
   * `caddy`: Reverse proxy handling TLS certificates and routing `https://bot.opryn.in/webhook` -> `opryn-api:3000`.
-  * `opryn-api`: Fastify + `grammY` container.
+  * `opryn-api`: Fastify + `grammY` container (`BOT_MODE=webhook`).
   * `opryn-worker`: BullMQ background worker container.
   * `postgres`: PostgreSQL 16 with persistent volume + daily `pg_dump` cron backup.
   * `redis`: Redis 7 with `appendonly yes` persistence.

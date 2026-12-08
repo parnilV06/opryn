@@ -1,7 +1,8 @@
 # Opryn (`@oprynbot`) — Detailed Engineering Specifications (V1)
 
-**Version:** 1.0 (V1 Baseline)  
-**Scope:** India Tech & Product Jobs/Internships (Students, Freshers, Early-Career)
+**Version:** 1.1 (V1 Locked Baseline — Synced with `PRD.md`, `TRD.md` & `V1-IMPLEMENTATION-PLAN.md`)  
+**Status:** Approved for Implementation  
+**Scope:** India Tech & Product Jobs/Internships (Students, Freshers, Early-Career & Experienced Tech Talent)
 
 ---
 
@@ -28,7 +29,7 @@ Curated seed list of 150–300 tech companies hiring in India (startups, unicorn
 ### Ingestion Filter Gate (Pre-Storage)
 Before saving any listing, the normalizer checks:
 1. **Location / Eligibility Gate:** Location matches `India`, an Indian city/state, `Remote` (without US/EU-only restrictions), or `Anywhere`.
-2. **Domain Gate:** Role maps to at least one canonical tech/product track (`Frontend`, `Backend`, `Full Stack`, `Mobile`, `Data/AI/ML`, `DevOps/Cloud`, `QA/Security`, `UI/UX/Product`).
+2. **Domain Gate:** Role maps to at least one canonical tech/product track (`FRONTEND`, `BACKEND`, `FULLSTACK`, `MOBILE`, `DATA_AI`, `DEVOPS_CLOUD`, `QA_SECURITY`, `DESIGN_PRODUCT`).
 3. **Age Gate:** If `postedAt` is explicitly known and older than `30 days`, discard on initial ingestion.
 
 ---
@@ -54,7 +55,7 @@ export interface CanonicalOpportunity {
   companyName: string;               // Normalized company name
   companySlug: string;               // Lowercase alphanumeric slug (e.g., "razorpay")
   opportunityType: OpportunityType;
-  roleCategory: string;              // e.g., "BACKEND", "FRONTEND", "FULLSTACK", "DATA_AI", "DESIGN"
+  roleCategory: string;              // e.g., "BACKEND", "FRONTEND", "FULLSTACK", "DATA_AI", "DESIGN_PRODUCT"
   experienceLevel: ExperienceLevel;
 
   // Location & Work Mode
@@ -90,15 +91,15 @@ export interface CanonicalOpportunity {
 | id (UUID, PK)    |                             |
 | telegramId (UQ)  |                             | N:1
 | status           |                             v
-| preferences JSON |                 +------------------------+
+| preferences      |                 +------------------------+
 +------------------+                 |      Opportunity       |
-         |                           +------------------------+
-         | 1:N                       | id (UUID, PK)          |
-         v                           | dedupeHash (UQ)        |
+                                     +------------------------+
++------------------+                 | id (UUID, PK)          |
+| SourceSyncState  |                 | dedupeHash (UQ)        |
 +------------------+                 | source + sourceJobId   |
-| CompanyWatchlist |                 | title, companySlug     |
-+------------------+                 | skills String[] (GIN)  |
-                                     | isActive, discoveredAt |
+| source + board   |                 | title, companySlug     |
+| lastSyncedAt     |                 | skills String[] (GIN)  |
++------------------+                 | isActive, discoveredAt |
                                      +------------------------+
 ```
 
@@ -156,16 +157,15 @@ model User {
   preferredRoles      String[]               // e.g. ["FRONTEND", "FULLSTACK"]
   skills              String[]               // Canonical lowercase skills
   workModes           WorkMode[]
-  preferredCities     String[]               // e.g. ["Bengaluru", "Hyderabad", "Remote"]
+  preferredCities     String[]               // e.g. ["Bengaluru", "Hyderabad", "Any India City"]
   experienceLevel     ExperienceLevel?
-  digestHourIst       Int                    @default(9) // 9 = 09:00 IST
+  digestHourIst       Int                    @default(9) // Supported V1 slots: 9, 14, 19 IST
 
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
   lastActiveAt        DateTime               @default(now())
 
   matches             UserOpportunityMatch[]
-  watchlist           CompanyWatchlist[]
 
   @@index([status, digestHourIst])
 }
@@ -226,18 +226,6 @@ model UserOpportunityMatch {
   @@index([userId, action, score(sort: Desc)])
 }
 
-model CompanyWatchlist {
-  id                  String   @id @default(uuid())
-  userId              String
-  companySlug         String
-  companyName         String
-  createdAt           DateTime @default(now())
-
-  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, companySlug])
-}
-
 model SourceSyncState {
   id                  String    @id @default(uuid())
   source              String
@@ -285,7 +273,7 @@ Matching runs in two phases: **Hard Eligibility Filtering** followed by **Weight
 ### Phase 1: Hard Eligibility Gates (Pass/Fail)
 An opportunity is excluded for a user if **any** of the following fail:
 1. `opportunity.isActive === true` and `opportunity.isIndiaEligible === true`.
-2. User has not previously seen, dismissed, saved, or applied to this `opportunityId`.
+2. User has not previously seen, dismissed, saved, or applied to this `opportunityId`. *(Exception: `/today` re-displays today's already-delivered digest matches if tapped again on the same day.)*
 3. `opportunity.opportunityType` is in `user.opportunityTypes` (e.g., an internship-only student never receives senior full-time roles).
 4. **Experience Ceiling:** If `user.experienceLevel` is `INTERN` or `FRESHER_0_1`, exclude roles where `minYearsExp >= 2` or title contains `Senior`, `Staff`, `Lead`, `Principal`, or `Manager`.
 5. **Work Mode / Location Gate:**
@@ -294,19 +282,18 @@ An opportunity is excluded for a user if **any** of the following fail:
 
 ### Phase 2: Weighted Scoring Formula (`Max = 100 pts`)
 
-$$\text{TotalScore} = W_{\text{role}} + W_{\text{skills}} + W_{\text{freshness}} + W_{\text{location}} + W_{\text{watchlist}}$$
+$$\text{TotalScore} = W_{\text{role}} + W_{\text{skills}} + W_{\text{freshness}} + W_{\text{location}}$$
 
 | Factor | Max Points | Deterministic Calculation |
 | :--- | :--- | :--- |
-| **1. Role Alignment ($W_{\text{role}}$)** | **30 pts** | `30 pts` if `opportunity.roleCategory` is in `user.preferredRoles`; `10 pts` if adjacent role (e.g., Full Stack user viewing Backend); `0 pts` otherwise. |
-| **2. Skill Overlap ($W_{\text{skills}}$)** | **40 pts** | Let $M = |\text{UserSkills} \cap \text{OppSkills}|$ and $R = \max(|\text{OppSkills}|, 1)$.<br>$\text{Score} = \min\left(40, \left(\frac{M}{R} \times 30\right) + (\min(M, 5) \times 2)\right)$.<br>*(Rewards both high percentage match and raw number of overlapping skills.)* |
+| **1. Role Alignment ($W_{\text{role}}$)** | **32 pts** | `32 pts` if `opportunity.roleCategory` is in `user.preferredRoles`; `12 pts` if adjacent role (e.g., Full Stack user viewing Backend); `0 pts` otherwise. |
+| **2. Skill Overlap ($W_{\text{skills}}$)** | **43 pts** | Let $M = |\text{UserSkills} \cap \text{OppSkills}|$ and $R = \max(|\text{OppSkills}|, 1)$.<br>$\text{Score} = \min\left(43, \left(\frac{M}{R} \times 33\right) + (\min(M, 5) \times 2)\right)$.<br>*(Rewards both high percentage match and raw number of overlapping skills.)* |
 | **3. Freshness Boost ($W_{\text{freshness}}$)** | **15 pts** | Age $h$ in hours since `postedAt ?? discoveredAt`:<br>• $h \le 24\text{h}$: `15 pts`<br>• $24\text{h} < h \le 72\text{h}$: `11 pts`<br>• $72\text{h} < h \le 168\text{h}$ (7d): `6 pts`<br>• $h > 168\text{h}$: `0 pts` |
 | **4. Work Mode & City Fit ($W_{\text{location}}$)** | **10 pts** | `10 pts` if exact preferred work mode + preferred city match; `6 pts` if acceptable fallback match. |
-| **5. Company Watchlist ($W_{\text{watchlist}}$)** | **5 pts** | `5 pts` bonus if `opportunity.companySlug` is in user's `CompanyWatchlist`. |
 
 ### Digest Threshold & Selection
-* **Minimum Quality Threshold:** Only opportunities scoring **`>= 45 / 100`** are eligible for a user's daily digest. (If a user has fewer than 3 matches above 45, send only those high-quality matches rather than padding with irrelevant jobs.)
-* **Daily Digest Cap:** Top **5 to 8** opportunities sorted by `score DESC, discoveredAt DESC`.
+* **Minimum Quality Threshold:** Only opportunities scoring **`>= 45 / 100`** are eligible for a user's daily digest (and `/today`). If a user has 0 matches above 45, skip sending an empty digest.
+* **Daily Digest Cap:** Top **5 to 10** opportunities sorted by `score DESC, discoveredAt DESC`, delivered at the user's selected `digestHourIst` (`9`, `14`, or `19` IST).
 * **Explainability Generation:** Top 2–3 contributing factors are serialized into `matchReasons[]` (e.g., `["Matches React, Node.js, TypeScript", "Posted 8h ago", "Remote"]`).
 
 ---
@@ -317,27 +304,27 @@ $$\text{TotalScore} = W_{\text{role}} + W_{\text{skills}} + W_{\text{freshness}}
 
 | Command | Behavior |
 | :--- | :--- |
-| `/start` | Initializes user record; starts 4-step conversational onboarding (or resumes if incomplete). |
-| `/today` | Immediately fetches today's top matching opportunities (up to 5 cards) on demand. |
-| `/more` | Fetches the next batch of 3 unseen opportunities scoring `>= 40`. |
-| `/preferences` | Opens inline menu to edit Opportunity Type, Roles, Skills, Work Mode/Cities, or Resume upload. |
-| `/profile` | Displays current active preferences, skill tags, and watchlist summary. |
+| `/start` | Initializes user record; starts 6-step conversational onboarding (`STATUS`, `OPP_TYPES`, `ROLES`, `SKILLS`, `LOCATION`, `DIGEST_TIME`) or shows returning menu if `ACTIVE`. |
+| `/today` | Returns today's already-delivered digest matches if one already ran today; otherwise fetches up to 5 unseen matches (`>= 45`) on demand. |
+| `/more` | Fetches the next batch of up to 3 unseen opportunities scoring `>= 40`. |
+| `/preferences` | Opens inline menu to edit Opportunity Type, Roles, Skills, Work Mode/Cities, Digest Time, or Upload Resume (in-memory parse-and-discard). |
+| `/profile` | Displays current active preferences, skill tags, digest slot, and notification status. |
 | `/saved` | Lists bookmarked opportunities with pagination (`Prev / Next`). |
 | `/applied` | Lists opportunities marked as applied with dates. |
 | `/pause` | Toggles daily digest notifications between `ACTIVE` and `PAUSED_USER`. |
-| `/deletedata` | Prompts confirmation to wipe all user data permanently. |
+| `/delete` | Prompts confirmation to wipe all user data permanently via cascading hard-delete. |
 
 ### B. Compact Callback Data Contract
-Telegram restricts `callback_data` to **64 bytes max**. All inline button payloads must use a compact colon-delimited schema with short 8-char base62 IDs or UUID prefixes mapped safely:
+Telegram restricts `callback_data` to **64 bytes max**. Opportunity callbacks pass the full 36-char Prisma UUID (`opp:save:<uuid>` = 45 bytes, safely under 64 bytes) so handlers can query `findUnique` directly with zero extra lookup columns:
 
 **Format:** `<namespace>:<action>:<targetId>[:<extra>]`
 
 | Namespace | Action | Payload Example | Resulting State Change |
 | :--- | :--- | :--- | :--- |
-| `opp` | `save` | `opp:save:9f8a2b1c` | Sets `UserOpportunityMatch.action = SAVED`; updates button to `Saved ✓`. |
-| `opp` | `unsave` | `opp:unsave:9f8a2b1c` | Reverts `SAVED` -> `DELIVERED`; updates button back to `Save`. |
-| `opp` | `apply` | `opp:apply:9f8a2b1c` | Sets `UserOpportunityMatch.action = APPLIED`; logs timestamp; updates button to `Applied ✓`. |
-| `opp` | `dismiss` | `opp:dismiss:9f8a2b1c` | Sets `UserOpportunityMatch.action = DISMISSED`; deletes or collapses card message. |
+| `opp` | `save` | `opp:save:550e8400-e29b-41d4-a716-446655440000` | Sets `UserOpportunityMatch.action = SAVED`; updates button to `Saved ✓` (`opp:unsave:<uuid>`). |
+| `opp` | `unsave` | `opp:unsave:550e8400-e29b-41d4-a716-446655440000` | Reverts `SAVED` -> `DELIVERED`; updates button back to `Save` (`opp:save:<uuid>`). |
+| `opp` | `apply` | `opp:apply:550e8400-e29b-41d4-a716-446655440000` | Sets `UserOpportunityMatch.action = APPLIED`; logs `actionUpdatedAt`; updates button to `Applied ✓` (one-way). |
+| `opp` | `dismiss` | `opp:dismiss:550e8400-e29b-41d4-a716-446655440000` | Sets `UserOpportunityMatch.action = DISMISSED`; collapses card message. |
 | `pref` | `toggle` | `pref:toggle:role:BACKEND` | Toggles preference value during onboarding or `/preferences` menu. |
 | `pref` | `done` | `pref:done:roles` | Advances onboarding conversation to next step. |
 | `list` | `page` | `list:page:saved:2` | Renders page 2 of `/saved` or `/applied` list via `editMessageText`. |
@@ -357,4 +344,4 @@ Why it fits: Matches Node.js, TypeScript • Internship in Bengaluru
 ```
 
 * **Button Row 1:** URL Button (`Apply Now ↗` -> `opportunity.applyUrl`).
-* **Button Row 2:** Callback Buttons (`opp:save:<shortId>`, `opp:apply:<shortId>`, `opp:dismiss:<shortId>`).
+* **Button Row 2:** Callback Buttons (`opp:save:<uuid>`, `opp:apply:<uuid>`, `opp:dismiss:<uuid>`).
