@@ -17,3 +17,5 @@ npm-debug.log*
 # OS & Editor
 .DS_Store
 Thumbs.db
+
+.freebuff

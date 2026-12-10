@@ -1,10 +1,10 @@
-# AGENTS.md — Opryn (`@oprynbot`) Coding & Collaboration Rules
+# AGENTS.md — Opryn (`@oprynbot`) Coding & Workflow Rules
 
 Before writing or modifying any code, read the four source-of-truth documents in `/docs`:
-1. `/docs/PRD.md` — Product scope, V1 boundaries, commands, onboarding, and Telegram copy.
+1. `/docs/PRD.MD` — Product scope, V1 boundaries, commands, onboarding, and Telegram copy.
 2. `/docs/TRD.MD` — Tech stack, architecture, folder structure, BullMQ queues, and deployment.
 3. `/docs/SPECS.MD` — Opportunity sources, Prisma schema, deduplication, expiry, matching logic, and callback contracts.
-4. `/docs/V1-IMPLEMENTATION-PLAN.md` — Phased, chunk-by-chunk build roadmap and verification checks.
+4. `/docs/V1-IMPLEMENTATION.MD` — Phased, chunk-by-chunk build roadmap and verification checks.
 
 ---
 
@@ -17,16 +17,10 @@ Before writing or modifying any code, read the four source-of-truth documents in
 
 ---
 
-## 2. Two-Developer Folder Ownership (CRITICAL)
-Two collaborators work simultaneously on separate machines. **Never modify files outside the assigned track for the current chunk.**
-
-| Track | Owner | Allowed Directories |
-| :--- | :--- | :--- |
-| **Track A (Bot & UX)** | **Parnil** | `src/bot/**`, `src/domain/users/**`, `src/server.ts` |
-| **Track B (Pipeline & Engine)** | **Raina** | `src/ingestion/**`, `src/domain/opportunities/**`, `src/domain/matching/**`, `src/workers/**` |
-| **Shared Layer** *(schema/config PRs only)* | **Coordinated** | `prisma/**`, `src/config/**`, `src/db/**`, `src/utils/**`, `docker-compose.yml`, `Dockerfile` |
-
-* If a chunk requires a change in `prisma/schema.prisma` or another track's directory, **stop and report it** instead of silently editing out-of-lane files.
+## 2. Solo Module Scope & Source-of-Truth Rules
+* **Full Module Access for the Active Chunk:** Opryn is a solo developer project (`Parnil`). You may edit any required file across `src/bot/**`, `src/domain/**`, `src/ingestion/**`, `src/workers/**`, `src/config/**`, `src/db/**`, `src/utils/**`, `src/server.ts`, `prisma/**`, and infra configs when needed for the active chunk.
+* **Respect Architectural Boundaries:** Keep internal module separation per `TRD.MD` (bot handlers do not bypass domain services for business logic; workers stay decoupled from Telegram UI formatting).
+* **Strict Contract Adherence:** Follow `TRD.MD` stack/conventions and `SPECS.MD` Prisma schema, enums, deduplication, scoring, and callback contracts strictly without inventing unrequested fields or behavior.
 
 ---
 
@@ -40,7 +34,7 @@ Two collaborators work simultaneously on separate machines. **Never modify files
 ---
 
 ## 4. Chunk Execution Workflow
-1. Implement **only** the single requested Phase + Chunk from `/docs/V1-IMPLEMENTATION-PLAN.md`.
+1. Implement **only** the single requested Phase + Chunk from `/docs/V1-IMPLEMENTATION.MD`.
 2. Run `npm run typecheck` and `npm run lint` after edits.
 3. Verify the chunk's exact **Verify** condition before finishing.
 4. Keep diffs minimal—do not refactor unrelated files.
