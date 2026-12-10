@@ -47,8 +47,26 @@ test('normalizeSkill maps aliases to canonical lowercase tags', () => {
   assert.equal(normalizeSkill('Postgres'), 'postgresql');
   assert.equal(normalizeSkill('C++'), 'cpp');
   assert.equal(normalizeSkill('cpp'), 'cpp');
-  assert.equal(normalizeSkill('.NET'), 'csharp');
   assert.equal(normalizeSkill('K8s'), 'kubernetes');
+});
+
+test('normalizeSkill keeps .NET and C# as separate tags', () => {
+  assert.equal(normalizeSkill('C#'), 'csharp');
+  assert.equal(normalizeSkill('csharp'), 'csharp');
+  assert.equal(normalizeSkill('.NET'), 'dotnet');
+  assert.equal(normalizeSkill('.net'), 'dotnet');
+  assert.equal(normalizeSkill('ASP.NET'), 'dotnet');
+  assert.equal(normalizeSkill('.NET Core'), 'dotnet');
+  assert.equal(normalizeSkill('C++'), 'cpp');
+});
+
+test('normalizeSkill drops parenthetical qualifiers before the lookup', () => {
+  assert.equal(normalizeSkill('C++ (Advanced)'), 'cpp');
+  assert.equal(normalizeSkill('Java (Intermediate)'), 'java');
+  assert.equal(normalizeSkill('Python (Basic)'), 'python');
+  assert.equal(normalizeSkill('Prisma ORM (Object-Relational Mapping)'), 'prisma');
+  assert.equal(normalizeSkill('React (advanced)'), 'react');
+  assert.equal(normalizeSkill('(Advanced)'), null);
 });
 
 test('normalizeSkill keeps unknown skills as cleaned tags', () => {

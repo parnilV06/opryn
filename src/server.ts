@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import { webhookCallback } from 'grammy';
 import { bot } from './bot/index.js';
+import { registerCommandMenu } from './bot/commands/menu.js';
 import { env } from './config/env.js';
 import { checkPostgresHealth, disconnectPrisma } from './db/client.js';
 import { checkRedisHealth, disconnectRedis } from './db/redis.js';
@@ -121,6 +122,9 @@ async function start(): Promise<void> {
   try {
     await app.listen({ port: env.PORT, host });
     logger.info({ port: env.PORT, host, mode: env.BOT_MODE }, 'Opryn server listening');
+
+    // Shows the Menu button and `/` autocomplete. Never fails the startup.
+    await registerCommandMenu(bot);
 
     if (env.BOT_MODE === 'webhook') {
       await startWebhook();

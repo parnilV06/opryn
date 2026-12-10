@@ -1,31 +1,34 @@
-import { Bot, session, type Context, type SessionFlavor } from 'grammy';
+import { Bot, session } from 'grammy';
+import { conversations, createConversation } from '@grammyjs/conversations';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
-import { RedisSessionStorage, type SessionData } from './session.js';
+import { registerCallbacks } from './callbacks/index.js';
+import { registerCommands } from './commands/index.js';
+import { onboardingConversation } from './conversations/onboarding.js';
+import { preferencesConversation } from './conversations/preferences.js';
+import { conversationStorage } from './conversations/storage.js';
+import { sessionStorage } from './session.js';
+import type { BotContext } from './types.js';
 
-export type BotContext = Context & SessionFlavor<SessionData>;
-
-const START_MESSAGE = [
-  'Opryn is online ✅',
-  '',
-  'Opryn finds fresh job and internship opportunities in India and sends them on Telegram.',
-  'Onboarding and daily digests come in the next phase.',
-].join('\n');
+export type { BotContext } from './types.js';
 
 export function createBot(): Bot<BotContext> {
   const bot = new Bot<BotContext>(env.TELEGRAM_BOT_TOKEN);
 
+  // Order matters: sessions, then the conversations plugin, then conversations,
+  // then the command and callback handlers that enter them.
   bot.use(
     session({
-      initial: (): SessionData => ({}),
-      storage: new RedisSessionStorage(),
+      initial: () => ({}),
+      storage: sessionStorage,
     }),
   );
+  bot.use(conversations({ storage: conversationStorage }));
+  bot.use(createConversation(onboardingConversation, 'onboarding'));
+  bot.use(createConversation(preferencesConversation, 'preferences'));
 
-  bot.command('start', async (ctx) => {
-    logger.debug({ chatId: ctx.chat.id }, 'Received /start');
-    await ctx.reply(START_MESSAGE);
-  });
+  registerCommands(bot);
+  registerCallbacks(bot);
 
   // Global error boundary: log every unhandled update error and keep the bot running.
   bot.catch(async (error) => {
