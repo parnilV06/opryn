@@ -13,7 +13,11 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "test": "node --import tsx --test tests/taxonomy.test.ts tests/hash.test.ts",
     "format": "prettier --write ."
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@grammyjs/conversations": "^2.1.1",

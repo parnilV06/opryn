@@ -6,3 +6,135 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+enum UserStatus {
+  ONBOARDING
+  ACTIVE
+  PAUSED_USER
+  PAUSED_BLOCKED
+}
+
+enum OpportunityType {
+  INTERNSHIP
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+}
+
+enum WorkMode {
+  REMOTE
+  HYBRID
+  ONSITE
+  UNKNOWN
+}
+
+enum ExperienceLevel {
+  INTERN
+  FRESHER_0_1
+  JUNIOR_1_3
+  MID_3_PLUS
+}
+
+enum MatchAction {
+  UNSEEN
+  DELIVERED
+  SAVED
+  APPLIED
+  DISMISSED
+}
+
+model User {
+  id             String     @id @default(uuid())
+  telegramId     BigInt     @unique
+  chatId         BigInt     @unique
+  firstName      String?
+  username       String?
+  status         UserStatus @default(ONBOARDING)
+  onboardingStep String?    @default("STATUS")
+
+  // Structured Preferences
+  careerStage      String? // STUDENT | FRESHER | EXPERIENCED
+  opportunityTypes OpportunityType[]
+  preferredRoles   String[] // e.g. ["FRONTEND", "FULLSTACK"]
+  skills           String[] // Canonical lowercase skills
+  workModes        WorkMode[]
+  preferredCities  String[] // e.g. ["Bengaluru", "Hyderabad", "Any India City"]
+  experienceLevel  ExperienceLevel?
+  digestHourIst    Int               @default(9) // Supported V1 slots: 9, 14, 19 IST
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  lastActiveAt DateTime @default(now())
+
+  matches UserOpportunityMatch[]
+
+  @@index([status, digestHourIst])
+}
+
+model Opportunity {
+  id          String @id @default(uuid())
+  source      String
+  sourceJobId String
+  dedupeHash  String @unique
+  applyUrl    String
+
+  title           String
+  companyName     String
+  companySlug     String
+  opportunityType OpportunityType
+  roleCategory    String
+  experienceLevel ExperienceLevel
+
+  workMode        WorkMode
+  locations       String[]
+  isIndiaEligible Boolean  @default(true)
+
+  skills           String[]
+  minYearsExp      Int?
+  maxYearsExp      Int?
+  compensationText String?
+
+  postedAt       DateTime?
+  discoveredAt   DateTime  @default(now())
+  lastVerifiedAt DateTime  @default(now())
+  expiresAt      DateTime?
+  isActive       Boolean   @default(true)
+
+  matches UserOpportunityMatch[]
+
+  @@unique([source, sourceJobId])
+  @@index([isActive, opportunityType, roleCategory])
+  @@index([discoveredAt])
+  @@index([skills], type: Gin)
+}
+
+model UserOpportunityMatch {
+  id            String      @id @default(uuid())
+  userId        String
+  opportunityId String
+  score         Float // 0.0 to 100.0
+  matchReasons  String[] // e.g. ["Matches React, TypeScript", "Remote internship"]
+  action        MatchAction @default(UNSEEN)
+
+  createdAt       DateTime  @default(now())
+  deliveredAt     DateTime?
+  actionUpdatedAt DateTime?
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, opportunityId])
+  @@index([userId, action, score(sort: Desc)])
+}
+
+model SourceSyncState {
+  id                  String    @id @default(uuid())
+  source              String
+  boardIdentifier     String // e.g. "razorpay" for Greenhouse
+  lastSyncedAt        DateTime?
+  lastSuccessAt       DateTime?
+  consecutiveFailures Int       @default(0)
+  isEnabled           Boolean   @default(true)
+
+  @@unique([source, boardIdentifier])
+}
