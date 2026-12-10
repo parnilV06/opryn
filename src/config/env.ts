@@ -21,17 +21,39 @@ const envSchema = z
     ),
     TELEGRAM_BOT_TOKEN: requiredString('TELEGRAM_BOT_TOKEN'),
     TELEGRAM_WEBHOOK_SECRET: z.string().trim().optional().default(''),
+    WEBHOOK_URL: z.string().trim().optional(),
     BOT_MODE: z.enum(['polling', 'webhook']).default('polling'),
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
   })
   .superRefine((data, ctx) => {
-    if (data.BOT_MODE === 'webhook' && data.TELEGRAM_WEBHOOK_SECRET.length === 0) {
+    if (data.BOT_MODE !== 'webhook') {
+      return;
+    }
+
+    if (data.TELEGRAM_WEBHOOK_SECRET.length === 0) {
       ctx.addIssue({
         code: 'custom',
         path: ['TELEGRAM_WEBHOOK_SECRET'],
         message: 'TELEGRAM_WEBHOOK_SECRET is required when BOT_MODE=webhook',
+      });
+    }
+
+    if (data.WEBHOOK_URL === undefined || data.WEBHOOK_URL.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WEBHOOK_URL'],
+        message: 'WEBHOOK_URL is required when BOT_MODE=webhook',
+      });
+      return;
+    }
+
+    if (!URL.canParse(data.WEBHOOK_URL) || !data.WEBHOOK_URL.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WEBHOOK_URL'],
+        message: 'WEBHOOK_URL must be a valid https:// URL',
       });
     }
   });
