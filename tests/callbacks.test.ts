@@ -18,7 +18,7 @@ function collectCallbacks(): { name: string; payloads: string[] }[] {
     name,
     payloads: keyboard.inline_keyboard
       .flat()
-      .map((button) => button.callback_data)
+      .map((button) => ('callback_data' in button ? button.callback_data : undefined))
       .filter((data): data is string => data !== undefined),
   }));
 }
@@ -54,7 +54,7 @@ test('delete confirmation uses the documented sys callback', () => {
   assert.equal(sysCallbacks.deleteConfirm, 'sys:del_ok:confirm');
   const deleteCallbacks = deleteConfirmKeyboard().inline_keyboard.flat();
   assert.deepEqual(
-    deleteCallbacks.map((button) => button.callback_data),
+    deleteCallbacks.map((button) => ('callback_data' in button ? button.callback_data : undefined)),
     ['sys:del_ok:confirm', 'sys:del_cancel'],
   );
 });
