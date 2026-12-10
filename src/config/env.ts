@@ -23,6 +23,9 @@ const envSchema = z
     TELEGRAM_WEBHOOK_SECRET: z.string().trim().optional().default(''),
     WEBHOOK_URL: z.string().trim().optional(),
     BOT_MODE: z.enum(['polling', 'webhook']).default('polling'),
+    // Optional: Phase 3 ingestion skips Adzuna when these are unset.
+    ADZUNA_APP_ID: z.string().trim().optional(),
+    ADZUNA_APP_KEY: z.string().trim().optional(),
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),

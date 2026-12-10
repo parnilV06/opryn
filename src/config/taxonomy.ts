@@ -434,3 +434,57 @@ export function normalizeCities(input: string | readonly string[] | null | undef
 export function isRemoteCity(city: string): boolean {
   return normalizeCity(city) === REMOTE_CITY;
 }
+
+const INDIAN_CITIES = new Set(
+  Object.keys(CITY_ALIASES).filter((city) => city !== REMOTE_CITY && city !== ANY_INDIA_CITY),
+);
+
+/** True when a city resolves to a known Indian city (Remote and India-wide are not cities). */
+export function isIndianCity(city: string | null | undefined): boolean {
+  const canonical = normalizeCity(city ?? null);
+  return canonical !== null && INDIAN_CITIES.has(canonical);
+}
+
+function escapeCityRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const INDIAN_CITY_PATTERNS: readonly { city: string; pattern: RegExp }[] = Object.entries(
+  CITY_ALIASES,
+)
+  .filter(([city]) => city !== REMOTE_CITY && city !== ANY_INDIA_CITY)
+  .flatMap(([city, aliases]) =>
+    [...new Set([city, ...aliases])].map((alias) => ({
+      city,
+      pattern: new RegExp(`(?<![a-z0-9])${escapeCityRegExp(alias.toLowerCase())}(?![a-z0-9])`, 'i'),
+    })),
+  );
+
+/**
+ * Finds Indian city names inside free text such as `"Hybrid - Pune"` or
+ * `"Bengaluru / Hyderabad"`, in the order they appear.
+ */
+export function findIndianCities(text: string | null | undefined): string[] {
+  const haystack = (text ?? '').toLowerCase();
+  if (haystack.length === 0) {
+    return [];
+  }
+
+  const hits: { city: string; index: number }[] = [];
+  for (const { city, pattern } of INDIAN_CITY_PATTERNS) {
+    const match = pattern.exec(haystack);
+    if (match !== null) {
+      hits.push({ city, index: match.index });
+    }
+  }
+
+  hits.sort((a, b) => a.index - b.index || a.city.localeCompare(b.city));
+
+  const result: string[] = [];
+  for (const hit of hits) {
+    if (!result.includes(hit.city)) {
+      result.push(hit.city);
+    }
+  }
+  return result;
+}

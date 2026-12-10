@@ -1,7 +1,7 @@
 import mammoth from 'mammoth';
 import { PDFParse } from 'pdf-parse';
-import { SKILL_ALIASES } from '../../config/taxonomy.js';
-import { MAX_USER_SKILLS } from './skills.js';
+
+export { extractSkillsFromText } from './skills.js';
 
 /**
  * In-memory resume parsing (docs/TRD.MD §7.3).
@@ -95,81 +95,6 @@ export async function extractResumeText(buffer: Buffer, kind: ResumeKind): Promi
 
   const result = await mammoth.extractRawText({ buffer });
   return result.value;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Whole-token patterns so `c` never matches inside `react` and `go` never
- * matches inside `good`.
- */
-const SKILL_PATTERNS: readonly { canonical: string; patterns: readonly RegExp[] }[] = Object.entries(
-  SKILL_ALIASES,
-).map(([canonical, aliases]) => {
-  const names = new Set<string>([canonical, ...aliases]);
-  return {
-    canonical,
-    patterns: [...names].map(
-      (name) =>
-        new RegExp(`(?<![a-z0-9+#.])${escapeRegExp(name.toLowerCase())}(?![a-z0-9+#])`, 'i'),
-    ),
-  };
-});
-
-/**
- * Finds canonical skills in resume text, ordered by where they first appear.
- * Duplicates are removed and the list is capped at `limit`.
- */
-export function extractSkillsFromText(
-  text: string,
-  limit: number = MAX_USER_SKILLS,
-): string[] {
-  if (text.length === 0) {
-    return [];
-  }
-
-  const hits: { canonical: string; index: number; length: number }[] = [];
-
-  for (const { canonical, patterns } of SKILL_PATTERNS) {
-    let first: { index: number; length: number } | null = null;
-    for (const pattern of patterns) {
-      const match = pattern.exec(text);
-      if (match === null) {
-        continue;
-      }
-      if (
-        first === null ||
-        match.index < first.index ||
-        (match.index === first.index && match[0].length > first.length)
-      ) {
-        first = { index: match.index, length: match[0].length };
-      }
-    }
-    if (first !== null) {
-      hits.push({ canonical, index: first.index, length: first.length });
-    }
-  }
-
-  // Earlier matches win; at the same spot the more specific (longer) skill wins,
-  // so "React Native" reports reactnative before react.
-  hits.sort(
-    (a, b) =>
-      a.index - b.index || b.length - a.length || a.canonical.localeCompare(b.canonical),
-  );
-
-  const result: string[] = [];
-  for (const hit of hits) {
-    if (!result.includes(hit.canonical)) {
-      result.push(hit.canonical);
-    }
-    if (result.length >= limit) {
-      break;
-    }
-  }
-
-  return result;
 }
 
 /**
