@@ -163,7 +163,8 @@ export const SKILL_ALIASES: Readonly<Record<string, readonly string[]>> = {
   rust: ['rust', 'rustlang'],
   php: ['php', 'laravel'],
   ruby: ['ruby', 'ruby on rails', 'rails'],
-  csharp: ['c#', 'csharp', 'c sharp', '.net', 'dotnet', 'asp.net'],
+  csharp: ['c#', 'csharp', 'c sharp'],
+  dotnet: ['dotnet', '.net', '.net core', 'dotnet core', 'asp.net', 'asp.net core', 'net core'],
   cpp: ['c++', 'cpp', 'cplusplus'],
   c: ['c'],
   graphql: ['graphql', 'gql'],
@@ -247,6 +248,20 @@ const SKILL_LOOKUP: ReadonlyMap<string, string> = (() => {
   return map;
 })();
 
+/**
+ * Removes parenthetical qualifiers such as `(Advanced)`, `(Basic)` or
+ * `(Object-Relational Mapping)` so the skill name alone drives the lookup.
+ */
+function stripParentheticals(raw: string): string {
+  let text = raw;
+  let previous = '';
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(/\([^()]*\)/g, ' ').replace(/\[[^[\]]*\]/g, ' ');
+  }
+  return text;
+}
+
 /** Trims a raw skill into a lowercase, separator-safe tag. */
 function cleanSkillToken(raw: string): string {
   return raw
@@ -260,6 +275,7 @@ function cleanSkillToken(raw: string): string {
 /**
  * Normalizes one skill to its canonical lowercase tag.
  * Known aliases map to the dictionary tag (`"Node.js"` -> `"nodejs"`).
+ * Parenthetical qualifiers are dropped first (`"C++ (Advanced)"` -> `"cpp"`).
  * Unknown skills are kept as a cleaned lowercase tag. Empty input gives `null`.
  */
 export function normalizeSkill(raw: string | null | undefined): string | null {
@@ -267,7 +283,7 @@ export function normalizeSkill(raw: string | null | undefined): string | null {
     return null;
   }
 
-  const token = cleanSkillToken(raw);
+  const token = cleanSkillToken(stripParentheticals(raw));
   if (token.length === 0) {
     return null;
   }

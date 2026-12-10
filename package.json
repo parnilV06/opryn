@@ -13,7 +13,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "node --import tsx --test tests/taxonomy.test.ts tests/hash.test.ts",
+    "test": "node --import tsx --import ./tests/setup.ts --test \"tests/**/*.test.ts\"",
     "format": "prettier --write ."
   },
   "prisma": {
@@ -27,6 +27,8 @@
     "fastify": "^5.12.8",
     "grammy": "^1.48.0",
     "ioredis": "^6.1.1",
+    "mammoth": "^1.13.1",
+    "pdf-parse": "^2.4.5",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
   },

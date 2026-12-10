@@ -3,7 +3,8 @@ import { redis } from '../db/redis.js';
 import { logger } from '../utils/logger.js';
 
 /**
- * Session data kept per Telegram chat. Phase 2 extends this with onboarding state.
+ * Session data kept per Telegram chat. Conversations store their replay state
+ * here under their own key, so this stays a free-form record.
  */
 export type SessionData = Record<string, unknown>;
 
@@ -42,4 +43,12 @@ export class RedisSessionStorage implements StorageAdapter<SessionData> {
   async delete(key: string): Promise<void> {
     await redis.del(this.prefix + key);
   }
+}
+
+/** One shared storage instance for the bot and for session cleanup. */
+export const sessionStorage = new RedisSessionStorage();
+
+/** Drops all session and conversation state for one chat (`/delete`). */
+export async function clearChatSession(chatId: number | bigint | string): Promise<void> {
+  await sessionStorage.delete(String(chatId));
 }
