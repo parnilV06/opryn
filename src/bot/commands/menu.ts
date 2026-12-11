@@ -3,12 +3,14 @@ import { logger } from '../../utils/logger.js';
 import type { BotContext } from '../types.js';
 
 /**
- * Commands that work today. Telegram shows them in the Menu button and in the
- * `/` autocomplete popup. `/today`, `/more`, `/saved` and `/applied` arrive in
- * Phase 5, so they are not listed here yet.
+ * All V1 commands registered with BotFather. Order matters for Telegram menu display.
  */
 export const BOT_COMMANDS = [
   { command: 'start', description: 'Set up or restart your profile' },
+  { command: 'today', description: 'View today\'s top matched opportunities' },
+  { command: 'more', description: 'Discover more matching opportunities' },
+  { command: 'saved', description: 'View your saved opportunities' },
+  { command: 'applied', description: 'View opportunities you applied to' },
   { command: 'profile', description: 'See your saved preferences' },
   { command: 'preferences', description: 'Edit preferences or upload a resume' },
   { command: 'pause', description: 'Pause or resume your daily digest' },

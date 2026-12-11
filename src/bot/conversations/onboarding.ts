@@ -1,9 +1,18 @@
 import type { UserPreferencesPatch } from '../../domain/users/userService.js';
-import { getOrCreateUser, toUserProfile, updatePreferences } from '../../domain/users/userService.js';
+import {
+  findUserByTelegramId,
+  getOrCreateUser,
+  toUserProfile,
+  updatePreferences,
+} from '../../domain/users/userService.js';
+import { MatchingService } from '../../domain/matching/matchingService.js';
 import { identityFromContext } from '../context.js';
 import { ONBOARDING_COMPLETE, ONBOARDING_PAUSED_TEXT, PREFERENCES_HINT } from '../copy.js';
+import { cardFromOpportunity, formatOpportunityCard } from '../formatters/opportunity.js';
 import { formatProfileSummary } from '../formatters/profile.js';
+import { opportunityCardKeyboard } from '../keyboards/opportunity.js';
 import type { BotContext } from '../types.js';
+import { logger } from '../../utils/logger.js';
 import {
   draftFromProfile,
   runDigestStep,
@@ -16,9 +25,7 @@ import {
   type PreferenceDraft,
 } from './steps.js';
 
-/**
- * Chunk 2.2 – 2.4: the six-step onboarding conversation.
- *
+/** Chunk 2.2 – 2.4: the six-step onboarding conversation.
  * Every completed step is written to Postgres together with the next
  * `onboardingStep`, so an interrupted onboarding resumes from the same step.
  */
@@ -67,6 +74,74 @@ async function saveProgress(
   await conversation.external(async () => {
     await updatePreferences(telegramId, { ...draftPatch(draft), onboardingStep });
   });
+}
+
+/** One ready-to-send Day-1 card. Plain data only, so replay stays safe. */
+interface DayOneCard {
+  opportunityId: string;
+  applyUrl: string;
+  matchId: string | null;
+  text: string;
+}
+
+/**
+ * Day-1 instant batch.
+ *
+ * Database reads (`getTodayMatches`) and the DELIVERED write run inside
+ * `conversation.external`; the Telegram sends run outside it. Replaying the
+ * conversation therefore never re-sends a message and never repeats a query.
+ */
+export async function deliverDayOneBatch(
+  conversation: PrefConversation,
+  ctx: BotContext,
+  telegramId: bigint,
+): Promise<number> {
+  const cards = await conversation.external(async (): Promise<DayOneCard[]> => {
+    const user = await findUserByTelegramId(telegramId);
+    if (user === null) {
+      return [];
+    }
+
+    const result = await MatchingService.getTodayMatches(user.id);
+    return result.matches.slice(0, 5).map((match) => ({
+      opportunityId: match.opportunity.id,
+      applyUrl: match.opportunity.applyUrl,
+      matchId: match.matchId,
+      text: formatOpportunityCard(cardFromOpportunity(match.opportunity, match.matchReasons)),
+    }));
+  });
+
+  if (cards.length === 0) {
+    return 0;
+  }
+
+  const date = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
+  await ctx.reply(
+    `Opryn Daily Digest — ${date}\nFound ${String(cards.length)} fresh matches for your profile today.`,
+  );
+
+  for (const card of cards) {
+    try {
+      await ctx.reply(card.text, {
+        parse_mode: 'MarkdownV2',
+        reply_markup: opportunityCardKeyboard(card.opportunityId, card.applyUrl),
+      });
+    } catch (err) {
+      logger.warn({ err }, 'Failed to send day-1 match card');
+    }
+  }
+
+  const deliveredIds = cards
+    .map((card) => card.matchId)
+    .filter((id): id is string => id !== null);
+
+  if (deliveredIds.length > 0) {
+    await conversation.external(async () => {
+      await MatchingService.markMatchesDelivered(deliveredIds);
+    });
+  }
+
+  return cards.length;
 }
 
 export async function onboardingConversation(
@@ -129,6 +204,9 @@ export async function onboardingConversation(
       status: 'ACTIVE',
     });
   });
+
+  // Day-1 instant batch: up to 5 matches, sent once the profile is ACTIVE.
+  await deliverDayOneBatch(conversation, ctx, identity.telegramId);
 
   const summary = formatProfileSummary({ ...draft, status: 'ACTIVE', onboardingStep: null });
   await ctx.reply(`${ONBOARDING_COMPLETE}\n\n${summary}\n\n${PREFERENCES_HINT}`, {
