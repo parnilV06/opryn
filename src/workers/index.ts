@@ -1,6 +1,8 @@
 import { Worker, type Job } from 'bullmq';
+import { env } from '../config/env.js';
 import { disconnectPrisma } from '../db/client.js';
 import type { IngestionSource } from '../ingestion/connectors/types.js';
+import http from 'node:http';
 import { logger } from '../utils/logger.js';
 import { processExpireCheck } from './jobs/expireCheck.job.js';
 import { processIngestSource, processPollTier } from './jobs/ingestSource.job.js';
@@ -27,6 +29,16 @@ import {
   type OutboundDigestJobData,
   type PrepareDigestJobData,
 } from './queues.js';
+
+export const healthServer = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'ok', service: 'opryn-worker' }));
+  } else {
+    res.writeHead(404);
+    res.end();
+  }
+});
 
 /**
  * `opryn-worker` entrypoint (docs/TRD.MD §3).
@@ -124,6 +136,12 @@ async function shutdown(signal: string): Promise<void> {
     // `close()` waits for the jobs that are already running.
     await Promise.allSettled(workers.map(async (worker) => worker.close()));
     await closeQueues();
+    await new Promise<void>((resolve, reject) =>
+      healthServer.close((err) => {
+        if (err) reject(err);
+        else resolve();
+      }),
+    );
     await disconnectPrisma();
     logger.info('Worker shutdown complete');
     process.exit(0);
@@ -152,6 +170,17 @@ async function start(): Promise<void> {
 
     await registerRepeatableJobs();
     startWorkers();
+
+    await new Promise<void>((resolve) => {
+      healthServer.listen(env.PORT, env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1', resolve);
+    });
+    logger.info(
+      {
+        port: env.PORT,
+        host: env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1',
+      },
+      'Worker health HTTP server listening',
+    );
 
     logger.info(
       {
