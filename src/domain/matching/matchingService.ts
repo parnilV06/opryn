@@ -176,13 +176,26 @@ export async function getTodayMatches(userId: string): Promise<MatchList> {
       action: { in: VISIBLE_ACTIONS },
     },
     include: { opportunity: true },
-    orderBy: [{ score: 'desc' }, { deliveredAt: 'desc' }, { id: 'asc' }],
+    orderBy: [{ score: 'desc' }, { id: 'asc' }],
     take: 10,
   });
 
   if (deliveredToday.length > 0) {
+    // Same order as compareScored, so a repeat tap on the same IST day shows
+    // the first tap's cards in the first tap's order.
+    const ordered = [...deliveredToday].sort((a, b) => {
+      if (b.score !== a.score) {
+        return b.score - a.score;
+      }
+      const discovered = b.opportunity.discoveredAt.getTime() - a.opportunity.discoveredAt.getTime();
+      if (discovered !== 0) {
+        return discovered;
+      }
+      return a.opportunity.id.localeCompare(b.opportunity.id);
+    });
+
     return {
-      matches: deliveredToday.map((row) => ({
+      matches: ordered.map((row) => ({
         matchId: row.id,
         opportunity: row.opportunity,
         score: row.score,

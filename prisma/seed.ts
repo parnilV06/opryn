@@ -353,12 +353,17 @@ const OPPORTUNITIES: SeedOpportunity[] = [
   },
 ];
 
+/**
+ * Boards the worker polls. Every board below answered its public API with
+ * HTTP 200 and India or Remote-India listings when it was added.
+ */
 const SOURCE_BOARDS: Array<{ source: string; boardIdentifier: string }> = [
-  { source: 'GREENHOUSE', boardIdentifier: 'razorpay' },
-  { source: 'GREENHOUSE', boardIdentifier: 'postman' },
-  { source: 'LEVER', boardIdentifier: 'zerodha' },
+  { source: 'GREENHOUSE', boardIdentifier: 'groww' },
+  { source: 'LEVER', boardIdentifier: 'meesho' },
   { source: 'ASHBY', boardIdentifier: 'atlan' },
   { source: 'ASHBY', boardIdentifier: 'sarvam' },
+  { source: 'ASHBY', boardIdentifier: 'aiprise' },
+  { source: 'ASHBY', boardIdentifier: 'commure' },
   { source: 'ARBEITNOW', boardIdentifier: 'global' },
   { source: 'ADZUNA', boardIdentifier: 'in' },
 ];
