@@ -210,7 +210,7 @@ test('registry knows every seeded board and ATS beats aggregator', () => {
   for (const board of DEFAULT_BOARDS) {
     assert.ok(companyNameForBoard(board.source, board.boardIdentifier).length > 0);
   }
-  assert.equal(companyNameForBoard('GREENHOUSE', 'razorpay'), 'Razorpay');
+  assert.equal(companyNameForBoard('GREENHOUSE', 'groww'), 'Groww');
   assert.equal(companyNameForBoard('GREENHOUSE', 'unknown-board'), 'Unknown Board');
   assert.ok(sourcePriority('GREENHOUSE') > sourcePriority('ADZUNA'));
   assert.equal(sourcePriority('GREENHOUSE'), sourcePriority('LEVER'));

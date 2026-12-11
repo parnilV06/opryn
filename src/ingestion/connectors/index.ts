@@ -18,12 +18,15 @@ export interface BoardConfig {
   companyName?: string;
 }
 
+/** Every board below answered its public API with HTTP 200 and India or
+ * Remote-India listings when it was verified. */
 export const DEFAULT_BOARDS: readonly BoardConfig[] = [
-  { source: 'GREENHOUSE', boardIdentifier: 'razorpay', companyName: 'Razorpay' },
-  { source: 'GREENHOUSE', boardIdentifier: 'postman', companyName: 'Postman' },
-  { source: 'LEVER', boardIdentifier: 'zerodha', companyName: 'Zerodha' },
+  { source: 'GREENHOUSE', boardIdentifier: 'groww', companyName: 'Groww' },
+  { source: 'LEVER', boardIdentifier: 'meesho', companyName: 'Meesho' },
   { source: 'ASHBY', boardIdentifier: 'atlan', companyName: 'Atlan' },
   { source: 'ASHBY', boardIdentifier: 'sarvam', companyName: 'Sarvam AI' },
+  { source: 'ASHBY', boardIdentifier: 'aiprise', companyName: 'AiPrise' },
+  { source: 'ASHBY', boardIdentifier: 'commure', companyName: 'Commure' },
   { source: 'ARBEITNOW', boardIdentifier: 'global' },
   { source: 'ADZUNA', boardIdentifier: 'in' },
 ];

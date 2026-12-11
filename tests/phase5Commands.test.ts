@@ -15,6 +15,7 @@ import { registerCallbacks } from '../src/bot/callbacks/index.js';
 import { deliverDayOneBatch } from '../src/bot/conversations/onboarding.js';
 import { redis } from '../src/db/redis.js';
 import type { PrefConversation } from '../src/bot/conversations/steps.js';
+import { installTestCatalog, removeTestCatalog } from './fixtures/catalog.js';
 
 /**
  * Phase 5 command tests.
@@ -374,6 +375,7 @@ test('/saved and /applied show honest empty states', async () => {
 });
 
 test('Day-1 onboarding batch sends cards outside conversation.external', async () => {
+  await installTestCatalog();
   try {
     const user = await createUser(PERSONA_STUDENT);
 
@@ -409,6 +411,7 @@ test('Day-1 onboarding batch sends cards outside conversation.external', async (
     assert.ok(rows.every((row) => row.action === 'DELIVERED'));
   } finally {
     await cleanup();
+    await removeTestCatalog();
   }
 });
 
