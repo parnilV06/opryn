@@ -233,23 +233,29 @@ const WORK_MODE_LABELS: Readonly<Record<string, string>> = {
   UNKNOWN: 'Location unknown',
 };
 
-/** `Posted 6h ago` when the source gave a date, `Spotted today` otherwise. */
+/**
+ * Relative age wording: `today`, `21h ago` or `2d ago`.
+ *
+ * The card header and `matchReasons` both call this one helper, so they can
+ * never disagree (for example `Spotted 21h ago` in both places).
+ */
+export function freshnessAgeLabel(ageHours: number): string {
+  if (ageHours < 1) {
+    return 'today';
+  }
+  if (ageHours < 24) {
+    return `${Math.floor(ageHours)}h ago`;
+  }
+  return `${Math.floor(ageHours / 24)}d ago`;
+}
+
+/** `Posted 6h ago` when the source gave a date, `Spotted 21h ago` otherwise. */
 export function freshnessReason(
   opportunity: Pick<Opportunity, 'postedAt'>,
   ageHours: number,
 ): string {
-  const hasPostedDate = opportunity.postedAt !== null;
-
-  if (!hasPostedDate) {
-    return ageHours < 24 ? 'Spotted today' : `Spotted ${Math.floor(ageHours / 24)}d ago`;
-  }
-  if (ageHours < 1) {
-    return 'Posted just now';
-  }
-  if (ageHours < 24) {
-    return `Posted ${Math.floor(ageHours)}h ago`;
-  }
-  return `Posted ${Math.floor(ageHours / 24)}d ago`;
+  const verb = opportunity.postedAt === null ? 'Spotted' : 'Posted';
+  return `${verb} ${freshnessAgeLabel(ageHours)}`;
 }
 
 interface ReasonCandidate {

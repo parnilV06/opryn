@@ -1,4 +1,5 @@
 import type { Opportunity } from '@prisma/client';
+import { freshnessAgeLabel } from '../../domain/matching/scoring.js';
 
 /**
  * MarkdownV2 helpers and the canonical Opportunity Card formatter
@@ -43,15 +44,37 @@ export function cardFromOpportunity(
   };
 }
 
+const WORK_MODE_LABELS: Readonly<Record<string, string>> = {
+  REMOTE: 'Remote',
+  HYBRID: 'Hybrid',
+  ONSITE: 'Onsite',
+  UNKNOWN: 'Unknown',
+};
+
+/**
+ * `Remote`, `Bengaluru (Hybrid)` or `Remote (Pune)`.
+ * A location that is already `Remote` never shows `Remote (REMOTE)`.
+ */
+function locationLabel(location: string, workMode: string): string {
+  const city = location.trim();
+  const mode = WORK_MODE_LABELS[workMode] ?? workMode;
+
+  if (city.length === 0) {
+    return workMode === 'REMOTE' ? 'Remote' : 'India';
+  }
+  if (city.toLowerCase() === 'remote') {
+    return 'Remote';
+  }
+  if (workMode === 'REMOTE') {
+    return `Remote \\(${escapeMarkdownV2(city)}\\)`;
+  }
+  return `${escapeMarkdownV2(city)} \\(${escapeMarkdownV2(mode)}\\)`;
+}
+
+/** Same wording as `matchReasons`, because both use `freshnessAgeLabel`. */
 function relativeLabel(date: Date, verb: 'Posted' | 'Spotted', now: Date): string {
-  const hours = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 3_600_000));
-  if (hours < 1) {
-    return `${verb} today`;
-  }
-  if (hours < 24) {
-    return `${verb} ${String(hours)}h ago`;
-  }
-  return `${verb} ${String(Math.floor(hours / 24))}d ago`;
+  const hours = Math.max(0, (now.getTime() - date.getTime()) / 3_600_000);
+  return `${verb} ${freshnessAgeLabel(hours)}`;
 }
 
 /**
@@ -69,9 +92,7 @@ export function formatOpportunityCard(card: OpportunityCard, now: Date = new Dat
 
   const title = `*${escapeMarkdownV2(card.roleTitle)} — ${escapeMarkdownV2(card.companyName)}*`;
 
-  const middleSegments = [
-    `${escapeMarkdownV2(card.location)} \\(${escapeMarkdownV2(card.workMode)}\\)`,
-  ];
+  const middleSegments = [locationLabel(card.location, card.workMode)];
   if (card.compensationText !== null) {
     middleSegments.push(`💰 ${escapeMarkdownV2(card.compensationText)}`);
   }
