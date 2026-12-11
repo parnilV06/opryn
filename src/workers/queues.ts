@@ -1,22 +1,40 @@
 import { Queue, type AdvancedOptions, type JobsOptions } from 'bullmq';
 import { Redis } from 'ioredis';
 import { env } from '../config/env.js';
+import type { DigestCard } from '../domain/digests/digestService.js';
 import type { IngestionSource, SerializedRawListing, SourceTier } from '../ingestion/connectors/types.js';
 
 /**
- * Phase 3 queues only (docs/TRD.MD §5). Digest and Telegram queues arrive in
- * Phase 6, so they are not defined here.
+ * Every BullMQ queue and repeatable schedule (docs/TRD.MD §5).
+ *
+ * Phase 3: ingestion poll, ingestion normalize, catalog expiry.
+ * Phase 6: digest prepare, telegram outbound.
  */
 
 export const QUEUE_NAMES = {
   ingestPoll: 'ingestion.poll',
   ingestNormalize: 'ingestion.normalize',
   catalogExpiry: 'catalog.expiry',
+  digestPrepare: 'digest.prepare',
+  telegramOutbound: 'telegram.outbound',
 } as const;
 
 export const POLL_CRON_ATS = '0 */2 * * *';
 export const POLL_CRON_AGGREGATOR = '0 */4 * * *';
 export const EXPIRY_CRON = '0 */6 * * *';
+
+/** All digest slots use Indian Standard Time, never the server timezone. */
+export const DIGEST_TIMEZONE = 'Asia/Kolkata';
+
+/**
+ * Chunk 6.1 — the 3 V1 digest slots. The cron runs 30 minutes before the
+ * slot hour, so the digest is ready when the user's hour starts.
+ */
+export const DIGEST_SLOTS = [
+  { slotHour: 9, pattern: '30 8 * * *' },
+  { slotHour: 14, pattern: '30 13 * * *' },
+  { slotHour: 19, pattern: '30 18 * * *' },
+] as const;
 
 /** Retry delays from docs/TRD.MD §6: 5s, 25s, 125s. */
 export const RETRY_DELAYS_MS = [5_000, 25_000, 125_000] as const;
@@ -71,6 +89,26 @@ export interface ExpiryJobData {
   limit?: number;
 }
 
+/** One `digest.prepare` run: a single IST slot. */
+export interface PrepareDigestJobData {
+  slotHour: number;
+}
+
+/**
+ * One `telegram.outbound` job: the whole digest of one user.
+ * `headerSent` and `cards` shrink as Telegram accepts messages, so a retried
+ * job continues where it stopped and never re-sends a card.
+ */
+export interface OutboundDigestJobData {
+  userId: string;
+  chatId: string;
+  slotHour: number;
+  istDate: string;
+  header: string;
+  headerSent: boolean;
+  cards: DigestCard[];
+}
+
 const queueOptions = {
   connection: createQueueConnection(),
   settings: QUEUE_SETTINGS,
@@ -91,6 +129,16 @@ export const catalogExpiryQueue = new Queue<ExpiryJobData>(QUEUE_NAMES.catalogEx
   ...queueOptions,
   connection: createQueueConnection(),
 });
+
+export const digestPrepareQueue = new Queue<PrepareDigestJobData>(QUEUE_NAMES.digestPrepare, {
+  ...queueOptions,
+  connection: createQueueConnection(),
+});
+
+export const telegramOutboundQueue = new Queue<OutboundDigestJobData>(
+  QUEUE_NAMES.telegramOutbound,
+  { ...queueOptions, connection: createQueueConnection() },
+);
 
 /**
  * Registers the repeatable schedules. `upsertJobScheduler` is idempotent, so
@@ -114,6 +162,15 @@ export async function registerRepeatableJobs(): Promise<void> {
     { pattern: EXPIRY_CRON },
     { name: 'expiry:check', data: {} },
   );
+
+  // Chunk 6.1 — one IST-timezone scheduler per digest slot.
+  for (const slot of DIGEST_SLOTS) {
+    await digestPrepareQueue.upsertJobScheduler(
+      `opryn-digest-${String(slot.slotHour)}`,
+      { pattern: slot.pattern, tz: DIGEST_TIMEZONE },
+      { name: 'digest:prepare', data: { slotHour: slot.slotHour } },
+    );
+  }
 }
 
 export async function closeQueues(): Promise<void> {
@@ -121,6 +178,8 @@ export async function closeQueues(): Promise<void> {
     ingestPollQueue.close(),
     ingestNormalizeQueue.close(),
     catalogExpiryQueue.close(),
+    digestPrepareQueue.close(),
+    telegramOutboundQueue.close(),
   ]);
 
   await Promise.allSettled(

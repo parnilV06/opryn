@@ -5,25 +5,35 @@ import { logger } from '../utils/logger.js';
 import { processExpireCheck } from './jobs/expireCheck.job.js';
 import { processIngestSource, processPollTier } from './jobs/ingestSource.job.js';
 import { processNormalizeBatch } from './jobs/normalizeBatch.job.js';
+import { processPrepareDigest } from './jobs/prepareDigest.job.js';
+import { OUTBOUND_LIMITER, processSendOutbound } from './jobs/sendOutbound.job.js';
 import {
+  DIGEST_SLOTS,
+  DIGEST_TIMEZONE,
   QUEUE_NAMES,
   QUEUE_SETTINGS,
   catalogExpiryQueue,
   closeQueues,
   createQueueConnection,
+  digestPrepareQueue,
   ingestNormalizeQueue,
   ingestPollQueue,
   registerRepeatableJobs,
+  telegramOutboundQueue,
   type ExpiryJobData,
   type IngestPollJobData,
   type IngestSourceJobData,
   type NormalizeBatchJobData,
+  type OutboundDigestJobData,
+  type PrepareDigestJobData,
 } from './queues.js';
 
 /**
  * `opryn-worker` entrypoint (docs/TRD.MD §3).
  *
- * Phase 3 queues only: ingestion poll, ingestion normalize and catalog expiry.
+ * Phase 3: ingestion poll, ingestion normalize and catalog expiry.
+ * Phase 6: digest prepare (concurrency 2) and telegram outbound
+ * (concurrency 1, global limiter 25 messages per second).
  */
 
 const workers: Worker[] = [];
@@ -65,7 +75,30 @@ function startWorkers(): void {
     },
   );
 
-  for (const worker of [pollWorker, normalizeWorker, expiryWorker]) {
+  // Chunk 6.1 / 6.2 — digest preparation only; no Telegram call here.
+  const digestWorker = new Worker<PrepareDigestJobData>(
+    QUEUE_NAMES.digestPrepare,
+    (job: Job<PrepareDigestJobData>) => processPrepareDigest(job),
+    {
+      connection: createQueueConnection(),
+      concurrency: 2,
+      settings: QUEUE_SETTINGS,
+    },
+  );
+
+  // Chunk 6.3 / 6.4 — the only process allowed to call the Telegram API.
+  const outboundWorker = new Worker<OutboundDigestJobData>(
+    QUEUE_NAMES.telegramOutbound,
+    (job: Job<OutboundDigestJobData>, token?: string) => processSendOutbound(job, token),
+    {
+      connection: createQueueConnection(),
+      concurrency: 1,
+      settings: QUEUE_SETTINGS,
+      limiter: { ...OUTBOUND_LIMITER },
+    },
+  );
+
+  for (const worker of [pollWorker, normalizeWorker, expiryWorker, digestWorker, outboundWorker]) {
     worker.on('failed', (job, err) => {
       logger.warn(
         { queue: worker.name, jobId: job?.id, jobName: job?.name, err: err.message },
@@ -114,6 +147,8 @@ async function start(): Promise<void> {
     await ingestPollQueue.waitUntilReady();
     await ingestNormalizeQueue.waitUntilReady();
     await catalogExpiryQueue.waitUntilReady();
+    await digestPrepareQueue.waitUntilReady();
+    await telegramOutboundQueue.waitUntilReady();
 
     await registerRepeatableJobs();
     startWorkers();
@@ -121,6 +156,10 @@ async function start(): Promise<void> {
     logger.info(
       {
         queues: Object.values(QUEUE_NAMES),
+        digestTimezone: DIGEST_TIMEZONE,
+        digestSchedulers: DIGEST_SLOTS.map(
+          (slot) => `${String(slot.slotHour)}:00 IST (${slot.pattern})`,
+        ),
         sources: ['GREENHOUSE', 'LEVER', 'ASHBY', 'ARBEITNOW', 'ADZUNA'] satisfies IngestionSource[],
       },
       'opryn-worker started with repeatable schedules',

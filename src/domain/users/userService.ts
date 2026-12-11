@@ -146,6 +146,19 @@ export function setUserStatus(telegramId: bigint, status: UserStatus): Promise<U
 }
 
 /**
+ * Chunk 6.4 — Telegram said `403 Forbidden` for this user, so stop sending.
+ * Idempotent: an already blocked user is left as is. Returns `true` on change.
+ */
+export async function markUserBlocked(userId: string): Promise<boolean> {
+  const result = await prisma.user.updateMany({
+    where: { id: userId, status: { not: 'PAUSED_BLOCKED' } },
+    data: { status: 'PAUSED_BLOCKED' },
+  });
+
+  return result.count > 0;
+}
+
+/**
  * Flips `ACTIVE` to `PAUSED_USER` and any paused state back to `ACTIVE`.
  * `ONBOARDING` users are left unchanged.
  */
