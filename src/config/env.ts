@@ -1,6 +1,21 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+/**
+ * Aiven shows the Valkey URL as `valkeys://`, which `ioredis` does not know.
+ * Both schemes mean TLS, so normalize to `rediss://` before validation.
+ */
+function normalizeRedisUrl(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return value;
+  }
+  return value.trim().replace(/^valkeys:\/\//, 'rediss://');
+}
+
+if (process.env.REDIS_URL !== undefined) {
+  process.env.REDIS_URL = normalizeRedisUrl(process.env.REDIS_URL);
+}
+
 const requiredString = (name: string) =>
   z
     .string({ error: `${name} is required` })
@@ -17,7 +32,7 @@ const envSchema = z
     ),
     REDIS_URL: requiredString('REDIS_URL').refine(
       (val) => val.startsWith('redis://') || val.startsWith('rediss://'),
-      'REDIS_URL must start with redis:// or rediss://',
+      'REDIS_URL must start with redis://, rediss:// or valkeys://',
     ),
     TELEGRAM_BOT_TOKEN: requiredString('TELEGRAM_BOT_TOKEN'),
     TELEGRAM_WEBHOOK_SECRET: z.string().trim().optional().default(''),
