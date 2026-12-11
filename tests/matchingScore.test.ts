@@ -163,10 +163,12 @@ test('matchReasons never invent a posting date', () => {
   );
 
   assert.ok(!scored.matchReasons.some((reason) => reason.startsWith('Posted')));
-  assert.ok(scored.matchReasons.includes('Spotted today'));
-  assert.equal(freshnessReason({ postedAt: null }, 2), 'Spotted today');
+  assert.ok(scored.matchReasons.includes('Spotted 2h ago'));
+  assert.equal(freshnessReason({ postedAt: null }, 2), 'Spotted 2h ago');
+  assert.equal(freshnessReason({ postedAt: null }, 21), 'Spotted 21h ago');
+  assert.equal(freshnessReason({ postedAt: null }, 0.5), 'Spotted today');
   assert.equal(freshnessReason({ postedAt: null }, 50), 'Spotted 2d ago');
-  assert.equal(freshnessReason({ postedAt: FIXTURE_NOW }, 0.5), 'Posted just now');
+  assert.equal(freshnessReason({ postedAt: FIXTURE_NOW }, 0.5), 'Posted today');
   assert.equal(freshnessReason({ postedAt: FIXTURE_NOW }, 30), 'Posted 1d ago');
 });
 

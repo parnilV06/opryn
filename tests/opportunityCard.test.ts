@@ -21,6 +21,7 @@ import {
   oppSave,
   oppUnsave,
 } from '../src/bot/callbacks/contracts.js';
+import { freshnessReason } from '../src/domain/matching/scoring.js';
 
 const UUID = '123e4567-e89b-12d3-a456-426614174000';
 const APPLY_URL = 'https://boards.greenhouse.io/razorpay/jobs/1001';
@@ -65,6 +66,34 @@ test('null postedAt falls back to Spotted today from discoveredAt', () => {
   const text = formatOpportunityCard(card({ postedAt: null, discoveredAt: NOW }), NOW);
   assert.ok(text.includes('Spotted today'));
   assert.equal(text.includes('Posted'), false);
+});
+
+test('a Remote location never repeats the work mode as Remote (REMOTE)', () => {
+  const remote = formatOpportunityCard(card({ location: 'Remote', workMode: 'REMOTE' }), NOW);
+  assert.ok(remote.includes('Remote'));
+  assert.equal(remote.includes('REMOTE'), false);
+  assert.equal(remote.includes('\\(Remote\\)'), false);
+
+  const noCity = formatOpportunityCard(card({ location: '', workMode: 'REMOTE' }), NOW);
+  assert.ok(noCity.includes('Remote'));
+  assert.equal(noCity.includes('REMOTE'), false);
+
+  const hybrid = formatOpportunityCard(card({ location: 'Bengaluru', workMode: 'HYBRID' }), NOW);
+  assert.ok(hybrid.includes('Bengaluru \\(Hybrid\\)'));
+  assert.equal(hybrid.includes('HYBRID'), false);
+
+  const onsite = formatOpportunityCard(card({ location: 'Pune', workMode: 'ONSITE' }), NOW);
+  assert.ok(onsite.includes('Pune \\(Onsite\\)'));
+});
+
+test('card header and match reasons use the same freshness wording', () => {
+  const discoveredAt = new Date(NOW.getTime() - 21 * 3_600_000);
+  const text = formatOpportunityCard(card({ postedAt: null, discoveredAt }), NOW);
+
+  assert.ok(text.includes('Spotted 21h ago'));
+  assert.equal(freshnessReason({ postedAt: null }, 21), 'Spotted 21h ago');
+  assert.equal(freshnessReason({ postedAt: null }, 0.5), 'Spotted today');
+  assert.equal(freshnessReason({ postedAt: NOW }, 0.5), 'Posted today');
 });
 
 test('a real postedAt wins over discoveredAt and keeps compensation', () => {

@@ -1,0 +1,24 @@
+# Caddy reverse proxy for Opryn (docs/TRD.MD §8).
+# Automatic HTTPS for the public domain; only /webhook and /health are proxied.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN:bot.opryn.in} {
+	encode zstd gzip
+
+	@opryn path /health /webhook /webhook/*
+	handle @opryn {
+		reverse_proxy opryn-api:3000
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

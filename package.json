@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "node --import tsx --import ./tests/setup.ts --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "catalog:live-cutover": "tsx scripts/cutover-live.ts",
     "format": "prettier --write ."
   },
   "prisma": {
