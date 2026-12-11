@@ -1,20 +1,41 @@
 import type { Bot } from 'grammy';
 import type { BotContext } from '../types.js';
-import { sysCallbacks } from './contracts.js';
-import { deleteCancelledCallback, deleteConfirmedCallback } from './account.js';
+import { registerAccountCallbacks } from './account.js';
+import { parseListPageCallback } from './contracts.js';
+import { registerOpportunityCallbacks } from './opportunity.js';
+import { editAppliedList } from '../commands/applied.js';
+import { editSavedList } from '../commands/saved.js';
+import { logger } from '../../utils/logger.js';
 
 /**
- * Callback buttons that live outside conversations. Conversation menus
- * (`pref:*`) are handled inside their conversations.
+ * Registers every callback group:
+ * - Phase 2 account callbacks (`sys:del_ok:confirm`, `sys:del_cancel`),
+ * - Phase 5 card actions (`opp:*`),
+ * - Phase 5 list pagination (`list:page:saved|applied:<page>`).
  */
 export function registerCallbacks(bot: Bot<BotContext>): void {
-  bot.callbackQuery(sysCallbacks.deleteConfirm, deleteConfirmedCallback);
-  bot.callbackQuery(sysCallbacks.deleteCancel, deleteCancelledCallback);
+  registerAccountCallbacks(bot);
+  registerOpportunityCallbacks(bot);
 
-  // Last handler: answer buttons from closed menus so the client stops spinning.
-  bot.on('callback_query:data', async (ctx) => {
-    await ctx.answerCallbackQuery({
-      text: 'This menu has closed. Use /preferences to edit your profile.',
-    });
+  bot.callbackQuery(/^list:page:/, async (ctx) => {
+    const parsed = parseListPageCallback(ctx.callbackQuery.data);
+    if (parsed === null) {
+      await ctx.answerCallbackQuery({ text: 'This page is not valid.' });
+      return;
+    }
+
+    try {
+      if (parsed.listType === 'saved') {
+        await editSavedList(ctx, parsed.page);
+      } else {
+        await editAppliedList(ctx, parsed.page);
+      }
+      await ctx.answerCallbackQuery();
+    } catch (err) {
+      logger.warn({ err, page: parsed.page }, 'Could not switch list page');
+      await ctx.answerCallbackQuery({ text: 'Could not load that page.' });
+    }
   });
 }
+
+export type { BotContext } from '../types.js';

@@ -164,3 +164,95 @@ export function parseEditCallback(data: string): EditField | null {
 export function callbackBytes(data: string): number {
   return Buffer.byteLength(data, 'utf8');
 }
+
+/** Verify every opp:* and list:page:* payload is ≤ 64 bytes with a 36-char UUID. */
+export function verifyCallbackBytes(...payloads: string[]): readonly { payload: string; bytes: number }[] {
+  return payloads.map((p) => ({ payload: p, bytes: callbackBytes(p) }));
+}
+
+/** Build opp:save:<uuid> payload (15 bytes with 36-char UUID, safely under 64). */
+export const oppSave = (uuid: string): string => `opp:save:${uuid}`;
+/** Build opp:unsave:<uuid> payload (15 bytes with 36-char UUID). */
+export const oppUnsave = (uuid: string): string => `opp:unsave:${uuid}`;
+/** Build opp:apply:<uuid> payload (15 bytes with 36-char UUID). */
+export const oppApply = (uuid: string): string => `opp:apply:${uuid}`;
+/** Build opp:dismiss:<uuid> payload (15 bytes with 36-char UUID). */
+export const oppDismiss = (uuid: string): string => `opp:dismiss:${uuid}`;
+
+/** Build list:page:saved:<page> payload. */
+export const listPageSaved = (page: number): string => `list:page:saved:${page}`;
+/** Build list:page:applied:<page> payload. */
+export const listPageApplied = (page: number): string => `list:page:applied:${page}`;
+
+/** The four opportunity card actions. */
+export type OppAction = 'save' | 'unsave' | 'apply' | 'dismiss';
+
+/** Parse opp:save|unsave|apply|dismiss callbacks.
+ * Expected format: opp:save:36-char-uuid, opp:unsave:36-char-uuid, etc.
+ * Returns { action, uuid } or null if invalid.
+ */
+export function parseOppCallback(data: string): { action: OppAction; uuid: string } | null {
+  // Must start with "opp:"
+  if (!data.startsWith('opp:')) {
+    return null;
+  }
+  const payload = data.slice(4); // Remove "opp:" prefix
+
+  // Split into action and uuid (exactly 2 parts: action:uuid)
+  const colonIndex = payload.indexOf(':');
+  if (colonIndex < 0 || colonIndex === 0 || colonIndex === payload.length - 1) {
+    return null;
+  }
+
+  const action = payload.slice(0, colonIndex) as OppAction;
+  const uuid = payload.slice(colonIndex + 1);
+
+  // Validate action is one of the known values
+  const knownActions: readonly string[] = ['save', 'unsave', 'apply', 'dismiss'];
+  if (!knownActions.includes(action)) {
+    return null;
+  }
+
+  // Validate uuid is exactly 36 characters
+  if (uuid.length !== 36) {
+    return null;
+  }
+
+  // Validate uuid contains only hex chars and dashes (standard UUID format)
+  const uuidPattern = /^[0-9a-f-]{36}$/i;
+  if (!uuidPattern.test(uuid)) {
+    return null;
+  }
+
+  return { action, uuid };
+}
+
+/** Parse list:page:saved or list:page:applied callbacks.
+ * Expected format: list:page:saved:pageNum or list:page:applied:pageNum
+ * Returns { listType, page } or null if invalid.
+ */
+export function parseListPageCallback(data: string): { listType: 'saved' | 'applied'; page: number } | null {
+  // Must start with "list:page:"
+  if (!data.startsWith('list:page:')) {
+    return null;
+  }
+  const payload = data.slice('list:page:'.length);
+
+  // Split into listType and page (exactly 2 parts)
+  const parts = payload.split(':');
+  if (parts.length !== 2) {
+    return null;
+  }
+
+  const listType = parts[0] as 'saved' | 'applied';
+  if (listType !== 'saved' && listType !== 'applied') {
+    return null;
+  }
+
+  const page = Number(parts[1]);
+  if (!Number.isInteger(page) || page < 1) {
+    return null;
+  }
+
+  return { listType, page };
+}

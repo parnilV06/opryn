@@ -1,8 +1,3 @@
-/**
- * All user-facing copy for onboarding, profile and account commands.
- * Wording follows docs/PRD.MD §4 and §5.
- */
-
 import type { ExperienceLevel, OpportunityType, UserStatus, WorkMode } from '@prisma/client';
 
 /** Telegram HTML parse mode escapes only three characters. */
@@ -91,7 +86,7 @@ export const RETURNING_TEXT = [
   'Your profile is saved. Quick menu:',
   '/profile — see your preferences',
   '/preferences — edit one field',
-  '/today — see today’s matches (comes with the next build)',
+  '/today — see today\'s matches',
   '/pause — pause or resume daily digests',
 ].join('\n');
 

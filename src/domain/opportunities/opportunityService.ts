@@ -4,13 +4,10 @@ import type { CanonicalOpportunity } from '../../ingestion/normalizer.js';
 import { toCompanySlug } from '../../ingestion/normalizer.js';
 import { sourcePriority } from '../../ingestion/connectors/types.js';
 
-/**
- * Opportunity catalog writes (docs/SPECS.MD §4.A).
- *
+/** Opportunity catalog writes (docs/SPECS.MD §4.A).
  * Two-stage deduplication:
  *   1. exact `(source, sourceJobId)` match  -> refresh the same row
  *   2. `dedupeHash` cross-source match      -> keep the higher-priority source
- *
  * `discoveredAt` is set once and never rewritten. `postedAt` only ever comes
  * from the source, so it is never filled from `discoveredAt`.
  */
@@ -155,8 +152,7 @@ export interface ReconcileResult {
   skipped: boolean;
 }
 
-/**
- * Marks jobs that disappeared from a successful ATS poll as inactive.
+/** Marks jobs that disappeared from a successful ATS poll as inactive.
  * An empty live set is treated as a failed poll, never as "every job closed".
  */
 export async function reconcileSourceJobs(input: ReconcileInput): Promise<ReconcileResult> {
@@ -195,4 +191,112 @@ export async function expireStaleOpportunities(
 /** Company slug used to scope ATS reconciliation for a board. */
 export function companySlugForBoard(companyName: string, boardIdentifier: string): string {
   return toCompanySlug(companyName.trim().length > 0 ? companyName : boardIdentifier);
+}
+
+/**
+ * Match action persistence, scoped strictly to `(userId, opportunityId)`.
+ * Ownership guard: a row can only be mutated through its own user id, so one
+ * user can never change another user's match.
+ */
+
+/** Match row with its opportunity relation, as Prisma returns it. */
+export type MatchWithOpportunity = Prisma.UserOpportunityMatchGetPayload<{
+  include: { opportunity: true };
+}>;
+
+/** One page of a match list. */
+export interface MatchPage {
+  items: MatchWithOpportunity[];
+  total: number;
+  page: number;
+  totalPages: number;
+}
+
+async function setMatchAction(
+  userId: string,
+  opportunityId: string,
+  action: 'DELIVERED' | 'SAVED' | 'APPLIED' | 'DISMISSED',
+): Promise<void> {
+  await prisma.userOpportunityMatch.update({
+    where: { userId_opportunityId: { userId, opportunityId } },
+    data: { action, actionUpdatedAt: new Date() },
+  });
+}
+
+/** Sets action = SAVED and records `actionUpdatedAt`. */
+export function saveMatch(userId: string, opportunityId: string): Promise<void> {
+  return setMatchAction(userId, opportunityId, 'SAVED');
+}
+
+/** Reverts a saved match back to DELIVERED. */
+export function unsaveMatch(userId: string, opportunityId: string): Promise<void> {
+  return setMatchAction(userId, opportunityId, 'DELIVERED');
+}
+
+/** Sets action = APPLIED and records `actionUpdatedAt`. */
+export function markMatchApplied(userId: string, opportunityId: string): Promise<void> {
+  return setMatchAction(userId, opportunityId, 'APPLIED');
+}
+
+/** Sets action = DISMISSED and records `actionUpdatedAt`. */
+export function dismissMatch(userId: string, opportunityId: string): Promise<void> {
+  return setMatchAction(userId, opportunityId, 'DISMISSED');
+}
+
+/** One match row for a user, with its opportunity, or null. */
+export function findMatchByUserAndOpportunity(
+  userId: string,
+  opportunityId: string,
+): Promise<MatchWithOpportunity | null> {
+  return prisma.userOpportunityMatch.findUnique({
+    where: { userId_opportunityId: { userId, opportunityId } },
+    include: { opportunity: true },
+  });
+}
+
+async function getMatchesByAction(
+  userId: string,
+  action: 'SAVED' | 'APPLIED',
+  page: number,
+  pageSize: number,
+): Promise<MatchPage> {
+  const safePage = Math.max(1, Math.trunc(page));
+  const safeSize = Math.max(1, Math.trunc(pageSize));
+  const where = { userId, action } as const;
+
+  const [items, total] = await Promise.all([
+    prisma.userOpportunityMatch.findMany({
+      where,
+      orderBy: [{ actionUpdatedAt: 'desc' }, { id: 'asc' }],
+      include: { opportunity: true },
+      skip: (safePage - 1) * safeSize,
+      take: safeSize,
+    }),
+    prisma.userOpportunityMatch.count({ where }),
+  ]);
+
+  return {
+    items,
+    total,
+    page: safePage,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+/** Saved matches for `/saved`, newest action first, paginated. */
+export function getSavedMatches(
+  userId: string,
+  page: number = 1,
+  pageSize: number = 5,
+): Promise<MatchPage> {
+  return getMatchesByAction(userId, 'SAVED', page, pageSize);
+}
+
+/** Applied matches for `/applied`, newest action first, paginated. */
+export function getAppliedMatches(
+  userId: string,
+  page: number = 1,
+  pageSize: number = 5,
+): Promise<MatchPage> {
+  return getMatchesByAction(userId, 'APPLIED', page, pageSize);
 }
