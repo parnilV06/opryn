@@ -31,9 +31,13 @@ import {
 } from './queues.js';
 
 export const healthServer = http.createServer((req, res) => {
-  if (req.method === 'HEAD' && req.url === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok', service: 'opryn-worker' }));
+  if ((req.method === 'GET' || req.method === 'HEAD') && req.url?.startsWith('/health')) {
+    const body = JSON.stringify({ status: 'ok', service: 'opryn-worker' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(body),
+    });
+    res.end(req.method === 'HEAD' ? undefined : body);
   } else {
     res.writeHead(404);
     res.end();
